@@ -26,9 +26,10 @@ public sealed record WishlistEntryDto(
 
 /// <summary>
 /// oneOf: either WorkId (existing work) or Work (create a new one) — see plan section 4.1.
-/// Isbn13/Language aren't persisted here (a wishlist entry has no edition of
-/// its own until PreferredEditionId is set later) — they only feed the
-/// already-owned check in WishlistService.CreateAsync.
+/// Isbn13/Language/Publisher/PageCount/CoverType are all optional edition
+/// details: when any of them is given (and no PreferredEditionId), CreateAsync
+/// creates the edition right away and links it. Isbn13/Language also feed the
+/// already-owned check.
 /// </summary>
 public sealed record CreateWishlistEntryRequest(
     Guid? WorkId,
@@ -40,7 +41,18 @@ public sealed record CreateWishlistEntryRequest(
     string? Note,
     bool IsOutOfStock = false,
     string? Isbn13 = null,
-    string? Language = null);
+    string? Language = null,
+    string? Publisher = null,
+    int? PageCount = null,
+    CoverType? CoverType = null)
+{
+    public bool HasEditionDetails =>
+        !string.IsNullOrWhiteSpace(Isbn13) ||
+        !string.IsNullOrWhiteSpace(Language) ||
+        !string.IsNullOrWhiteSpace(Publisher) ||
+        PageCount is not null ||
+        CoverType is not null and not Domain.Enums.CoverType.Unknown;
+}
 
 public sealed record FulfillWishlistEntryRequest(Guid EditionId, AcquisitionDto Acquisition, PhysicalLocationDto? Location);
 

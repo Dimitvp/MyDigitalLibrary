@@ -10,7 +10,7 @@
             [placeholder]="'library.genres.namePlaceholder' | transloco"
             [value]="renameDraft()"
             (input)="renameDraft.set(renameInput.value)"
-            (keydown.enter)="confirmRename(genre)"
+            (keydown.enter)="$event.preventDefault(); confirmRename(genre)"
             (keydown.escape)="cancelRename()"
           />
           <input
@@ -20,7 +20,7 @@
             [placeholder]="'library.genres.nameEnPlaceholder' | transloco"
             [value]="renameDraftEn()"
             (input)="renameDraftEn.set(renameInputEn.value)"
-            (keydown.enter)="confirmRename(genre)"
+            (keydown.enter)="$event.preventDefault(); confirmRename(genre)"
             (keydown.escape)="cancelRename()"
           />
           <button type="button" class="icon-btn" (click)="confirmRename(genre)" [title]="'library.genres.save' | transloco">✓</button>
@@ -59,7 +59,7 @@
       [placeholder]="'library.genres.addPlaceholder' | transloco"
       [value]="newGenreName()"
       (input)="newGenreName.set(newGenreInput.value)"
-      (keydown.enter)="addNew()"
+      (keydown.enter)="$event.preventDefault(); addNew()"
     />
     <button type="button" (click)="addNew()">{{ 'library.genres.add' | transloco }}</button>
   </div>

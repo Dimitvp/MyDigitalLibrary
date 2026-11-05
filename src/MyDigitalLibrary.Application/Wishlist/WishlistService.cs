@@ -61,21 +61,21 @@ public sealed class WishlistService(IApplicationDbContext db, BookCatalogService
 
         await EnsureNotAlreadyOwnedAsync(title, request.Isbn13, request.Language, request.DesiredFormat, userId, ct);
 
-        // If the caller already typed an ISBN/language on the add form, keep
-        // it — creating the edition right away instead of discarding those
+        // If the caller already filled in edition details on the add form, keep
+        // them — creating the edition right away instead of discarding those
         // values and forcing the user to retype them on the edit page.
         var preferredEditionId = request.PreferredEditionId;
-        if (preferredEditionId is null && (!string.IsNullOrWhiteSpace(request.Isbn13) || !string.IsNullOrWhiteSpace(request.Language)))
+        if (preferredEditionId is null && request.HasEditionDetails)
         {
             var edition = await catalog.CreateEditionAsync(workId, new CreateEditionRequest(
                 request.DesiredFormat,
                 Isbn13: request.Isbn13,
-                Publisher: null,
+                Publisher: string.IsNullOrWhiteSpace(request.Publisher) ? null : request.Publisher.Trim(),
                 Language: request.Language,
                 Translator: null,
                 PublicationYear: null,
-                PageCount: null,
-                CoverType: null,
+                PageCount: request.PageCount,
+                CoverType: request.CoverType,
                 Narrator: null,
                 DurationMinutes: null), ct);
             preferredEditionId = edition.Id;

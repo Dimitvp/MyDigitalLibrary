@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map, of, switchMap } from 'rxjs';
+import { CatalogApiService } from '../../core/api/catalog-api.service';
 import type {
   CreateWishlistEntryRequest,
   FindCoverResult,
@@ -13,6 +14,7 @@ import type {
 @Injectable({ providedIn: 'root' })
 export class WishlistApiService {
   private readonly http = inject(HttpClient);
+  private readonly catalog = inject(CatalogApiService);
   private readonly baseUrl = '/api/v1/wishlist';
 
   list(): Observable<WishlistEntry[]> {
@@ -37,5 +39,45 @@ export class WishlistApiService {
 
   findCover(id: string): Observable<FindCoverResult> {
     return this.http.post<FindCoverResult>(`${this.baseUrl}/${id}/find-cover`, {});
+  }
+
+  /** Points the entry at an edition, keeping every other wish field as it is. */
+  linkEdition(entry: WishlistEntry, editionId: string): Observable<WishlistEntry> {
+    return this.update(entry.id, {
+      desiredFormat: entry.desiredFormat,
+      priority: entry.priority,
+      preferredEditionId: editionId,
+      maxPrice: entry.maxPrice,
+      note: entry.note,
+      isOutOfStock: entry.isOutOfStock,
+    });
+  }
+
+  // Wishlist entries only get an edition once the user attaches a cover or
+  // fills in edition details — until then preferredEditionId is null, so
+  // anything edition-level (like a cover upload) needs to lazily create one.
+  ensureEditionId(entry: WishlistEntry): Observable<string> {
+    if (entry.preferredEditionId) return of(entry.preferredEditionId);
+
+    return this.catalog
+      .createEdition(entry.workId, {
+        format: entry.desiredFormat,
+        isbn13: null,
+        publisher: null,
+        language: null,
+        translator: null,
+        publicationYear: null,
+        pageCount: null,
+        coverType: null,
+        narrator: null,
+        durationMinutes: null,
+        coverUrl: null,
+      })
+      .pipe(switchMap((created) => this.linkEdition(entry, created.id).pipe(map(() => created.id))));
+  }
+
+  /** Uploads a cover for the entry, creating its edition first if it has none yet. */
+  uploadCover(entry: WishlistEntry, file: File): Observable<{ coverImageUrl: string }> {
+    return this.ensureEditionId(entry).pipe(switchMap((editionId) => this.catalog.uploadCover(editionId, file)));
   }
 }

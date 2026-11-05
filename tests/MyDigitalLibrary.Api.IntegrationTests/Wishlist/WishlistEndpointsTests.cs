@@ -64,6 +64,51 @@ public sealed class WishlistEndpointsTests(ApiWebApplicationFactory factory) : I
         response.StatusCode.Should().Be(HttpStatusCode.Created);
     }
 
+    [Fact]
+    public async Task Create_with_optional_edition_details_and_genres_persists_them()
+    {
+        var client = await AuthenticatedClientAsync("wishlist-edition-details@test.local");
+
+        var response = await client.PostJsonAsync("/api/v1/wishlist", new
+        {
+            work = new { title = "Dune", authorNames = new[] { "Frank Herbert" }, genreNames = new[] { "Fantasy" } },
+            desiredFormat = "Physical",
+            priority = 3,
+            publisher = "Bard",
+            pageCount = 688,
+            coverType = "Hardcover",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var entry = await response.Content.ReadFromJsonAsync<JsonElement>();
+        entry.GetProperty("genreNames").EnumerateArray().Select(g => g.GetString()).Should().Contain("Fantasy");
+        entry.GetProperty("coverType").GetString().Should().Be("Hardcover");
+
+        var editionId = entry.GetProperty("preferredEditionId").GetString();
+        editionId.Should().NotBeNull();
+        var edition = await client.GetFromJsonAsync<JsonElement>($"/api/v1/editions/{editionId}");
+        edition.GetProperty("publisher").GetString().Should().Be("Bard");
+        edition.GetProperty("pageCount").GetInt32().Should().Be(688);
+    }
+
+    [Fact]
+    public async Task Create_without_edition_details_does_not_create_an_edition()
+    {
+        var client = await AuthenticatedClientAsync("wishlist-no-edition-details@test.local");
+
+        var response = await client.PostJsonAsync("/api/v1/wishlist", new
+        {
+            work = new { title = "Children of Time", authorNames = new[] { "Adrian Tchaikovsky" } },
+            desiredFormat = "Physical",
+            priority = 3,
+            coverType = "Unknown",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var entry = await response.Content.ReadFromJsonAsync<JsonElement>();
+        entry.GetProperty("preferredEditionId").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
     private async Task<HttpClient> AuthenticatedClientAsync(string email)
     {
         await AuthenticatedClientExtensions.CreateUserAsync(factory.Services, email);

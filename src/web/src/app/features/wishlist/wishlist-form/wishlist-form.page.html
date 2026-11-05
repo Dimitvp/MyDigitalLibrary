@@ -49,6 +49,55 @@
       <input type="text" formControlName="note" />
     </label>
 
+    <details class="optional-details">
+      <summary>{{ 'wishlist.form.optionalDetails' | transloco }}</summary>
+
+      <div class="optional-fields">
+        <div class="cover-field">
+          <span>{{ 'library.form.cover' | transloco }}</span>
+          <div class="cover-row">
+            @if (coverPreviewUrl()) {
+              <img class="cover-preview" [src]="coverPreviewUrl()" alt="" />
+            }
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              #coverInput
+              (change)="onCoverSelected(coverInput)"
+            />
+          </div>
+        </div>
+
+        <label>
+          <span>{{ 'library.form.publisher' | transloco }}</span>
+          <input type="text" formControlName="publisher" />
+        </label>
+
+        @if (desiredFormat() !== 'Audiobook') {
+          <label>
+            <span>{{ 'library.form.pageCount' | transloco }}</span>
+            <input type="number" min="1" formControlName="pageCount" />
+          </label>
+        }
+
+        @if (desiredFormat() === 'Physical') {
+          <label>
+            <span>{{ 'library.form.coverType' | transloco }}</span>
+            <select formControlName="coverType">
+              @for (type of coverTypes; track type) {
+                <option [value]="type">{{ 'library.coverType.' + type | transloco }}</option>
+              }
+            </select>
+          </label>
+        }
+
+        <div class="genre-field">
+          <span>{{ 'library.form.genres' | transloco }}</span>
+          <app-genre-picker [(selected)]="selectedGenres" />
+        </div>
+      </div>
+    </details>
+
     <div class="actions">
       <button type="submit" [disabled]="form.invalid || submitting()">
         {{ 'wishlist.form.save' | transloco }}

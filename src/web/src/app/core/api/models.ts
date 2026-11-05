@@ -193,6 +193,9 @@ export interface CreateWishlistEntryRequest {
   isOutOfStock: boolean;
   isbn13?: string | null;
   language?: string | null;
+  publisher?: string | null;
+  pageCount?: number | null;
+  coverType?: CoverType | null;
 }
 
 export interface UpdateWishlistEntryRequest {

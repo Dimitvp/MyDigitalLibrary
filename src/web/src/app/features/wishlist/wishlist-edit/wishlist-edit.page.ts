@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { Observable, map, of, switchMap, throwError } from 'rxjs';
+import { Observable, switchMap } from 'rxjs';
 import { CatalogApiService } from '../../../core/api/catalog-api.service';
 import type { BookFormat, CoverType, Edition, WishlistEntry, WorkDetail } from '../../../core/api/models';
 import { GenrePickerComponent } from '../../../shared/ui/genre-picker/genre-picker.component';
@@ -244,53 +244,15 @@ export class WishlistEditPage {
       });
   }
 
-  private linkEdition(editionId: string): Observable<WishlistEntry> {
-    const entry = this.entryResource.value()!;
-    return this.api.update(this.id, {
-      desiredFormat: entry.desiredFormat,
-      priority: entry.priority,
-      preferredEditionId: editionId,
-      maxPrice: entry.maxPrice,
-      note: entry.note,
-      isOutOfStock: entry.isOutOfStock,
-    });
-  }
-
-  // Wishlist entries only get an edition once the user attaches a cover or
-  // fills in edition details — until then preferredEditionId is null, so
-  // both actions need to lazily create one on first use.
-  private ensureEditionId(): Observable<string> {
-    const entry = this.entryResource.value();
-    if (!entry) return throwError(() => new Error('Wishlist entry not loaded'));
-    if (entry.preferredEditionId) return of(entry.preferredEditionId);
-
-    return this.catalog
-      .createEdition(entry.workId, {
-        format: entry.desiredFormat,
-        isbn13: null,
-        publisher: null,
-        language: null,
-        translator: null,
-        publicationYear: null,
-        pageCount: null,
-        coverType: null,
-        narrator: null,
-        durationMinutes: null,
-        coverUrl: null,
-      })
-      .pipe(switchMap((created) => this.linkEdition(created.id).pipe(map(() => created.id))));
-  }
-
   protected onCoverSelected(input: HTMLInputElement): void {
+    const entry = this.entryResource.value();
     const file = input.files?.[0];
-    if (!file || this.uploadingCover()) return;
+    if (!entry || !file || this.uploadingCover()) return;
 
     this.uploadingCover.set(true);
-    this.ensureEditionId()
-      .pipe(
-        switchMap((editionId) => this.catalog.uploadCover(editionId, file)),
-        takeUntilDestroyed(this.destroyRef),
-      )
+    this.api
+      .uploadCover(entry, file)
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
           this.uploadingCover.set(false);
@@ -326,7 +288,7 @@ export class WishlistEditPage {
       ? this.catalog.updateEdition(entry.preferredEditionId, payload)
       : this.catalog
           .createEdition(entry.workId, { format: entry.desiredFormat, ...payload, coverUrl: null })
-          .pipe(switchMap((created) => this.linkEdition(created.id)));
+          .pipe(switchMap((created) => this.api.linkEdition(entry, created.id)));
 
     save$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {

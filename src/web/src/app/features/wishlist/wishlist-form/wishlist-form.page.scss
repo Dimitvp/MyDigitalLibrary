@@ -37,6 +37,56 @@
     }
   }
 
+  .optional-details {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    &[open] summary {
+      margin-bottom: 1rem;
+    }
+  }
+
+  .optional-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .cover-field,
+  .genre-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .cover-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+
+    input[type='file'] {
+      min-width: 0;
+      flex: 1;
+    }
+  }
+
+  .cover-preview {
+    width: 3.5rem;
+    height: 5rem;
+    object-fit: cover;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+  }
+
   .actions {
     display: flex;
     justify-content: flex-end;

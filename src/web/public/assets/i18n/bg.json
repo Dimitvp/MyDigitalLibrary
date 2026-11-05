@@ -184,7 +184,8 @@
       "isOutOfStock": "В момента е изчерпана навсякъде",
       "note": "Бележка",
       "save": "Добави",
-      "wishSection": "Желание"
+      "wishSection": "Желание",
+      "optionalDetails": "Още данни (по избор)"
     },
     "fulfill": {
       "title": "Премести в „Имам я“",
