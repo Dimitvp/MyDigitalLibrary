@@ -22,7 +22,8 @@ public sealed record WishlistEntryDto(
     string? CoverImageUrl,
     string? Language,
     IReadOnlyList<string> GenreNames,
-    CoverType? CoverType);
+    CoverType? CoverType,
+    string? Publisher);
 
 /// <summary>
 /// oneOf: either WorkId (existing work) or Work (create a new one) — see plan section 4.1.
@@ -74,7 +75,7 @@ public sealed record FindCoverResultDto(bool Found, string? CoverUrl, WishlistEn
 public static class WishlistEntryMapper
 {
     // editionInfo is null whenever the entry has no PreferredEditionId (or it
-    // doesn't resolve) — cover/language are edition-level, so they're simply
+    // doesn't resolve) — cover/language/publisher are edition-level, so they're simply
     // absent until the user picks a preferred edition.
     public static WishlistEntryDto ToDto(DomainWishlistEntry entry, WorkDisplayInfo displayInfo, EditionDisplayInfo? editionInfo) => new(
         entry.Id, entry.UserId, entry.WorkId, entry.PreferredEditionId, entry.DesiredFormat, entry.Priority,
@@ -82,5 +83,5 @@ public static class WishlistEntryMapper
         entry.Note, entry.AddedOn, entry.IsFulfilled, entry.IsOutOfStock,
         displayInfo.Title, displayInfo.AuthorNames,
         editionInfo?.CoverImageUrl, editionInfo?.Language, displayInfo.GenreNames,
-        editionInfo?.CoverType);
+        editionInfo?.CoverType, editionInfo?.Publisher);
 }

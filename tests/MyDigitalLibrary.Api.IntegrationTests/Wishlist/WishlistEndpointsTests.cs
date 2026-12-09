@@ -83,6 +83,7 @@ public sealed class WishlistEndpointsTests(ApiWebApplicationFactory factory) : I
         var entry = await response.Content.ReadFromJsonAsync<JsonElement>();
         entry.GetProperty("genreNames").EnumerateArray().Select(g => g.GetString()).Should().Contain("Fantasy");
         entry.GetProperty("coverType").GetString().Should().Be("Hardcover");
+        entry.GetProperty("publisher").GetString().Should().Be("Bard");
 
         var editionId = entry.GetProperty("preferredEditionId").GetString();
         editionId.Should().NotBeNull();

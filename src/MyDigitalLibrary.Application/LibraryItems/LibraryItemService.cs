@@ -29,11 +29,11 @@ public sealed class LibraryItemService(IApplicationDbContext db, BookCatalogServ
         if (shelfId is { } sId)
             query = query.Where(li => db.Shelves.Any(sh => sh.Id == sId && sh.Items.Any(i => i.LibraryItemId == li.Id)));
 
-        // {EditionId, WorkId, Title, Authors, GenreIds} — the one join every
+        // {EditionId, Publisher, Title, Authors, GenreIds} — the one join every
         // text-search/title-sort/genre-filter path below needs, so it's built
         // once rather than per-concern.
         var editionsByWork = db.Editions.Join(db.Works, e => e.WorkId, w => w.Id,
-            (e, w) => new { EditionId = e.Id, w.Title, w.Authors, w.GenreIds });
+            (e, w) => new { EditionId = e.Id, e.Publisher, w.Title, w.Authors, w.GenreIds });
 
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -65,8 +65,12 @@ public sealed class LibraryItemService(IApplicationDbContext db, BookCatalogServ
                     .ToList();
             }
 
+            // Title, author and publisher all use the same start-of-word
+            // matching, so "бард" finds every book published by "Бард".
             query = query.Where(li => editionsByWork.Any(x => x.EditionId == li.EditionId &&
-                (Regex.IsMatch(x.Title, pattern, RegexOptions.IgnoreCase) || x.Authors.Any(wa => matchingAuthorIds.Contains(wa.AuthorId))))
+                (Regex.IsMatch(x.Title, pattern, RegexOptions.IgnoreCase)
+                    || x.Authors.Any(wa => matchingAuthorIds.Contains(wa.AuthorId))
+                    || (x.Publisher != null && Regex.IsMatch(x.Publisher, pattern, RegexOptions.IgnoreCase))))
                 || isbnEditionIds.Contains(li.EditionId));
         }
 
