@@ -204,7 +204,7 @@ public sealed class BookCatalogService(IApplicationDbContext db, ICoverDownloadQ
 
         var editions = await db.Editions.AsNoTracking()
             .Where(e => ids.Contains(e.Id))
-            .Select(e => new { e.Id, e.WorkId, e.CoverImageUrl, e.Language, e.CoverType })
+            .Select(e => new { e.Id, e.WorkId, e.CoverImageUrl, e.Language, e.CoverType, e.Publisher })
             .ToListAsync(ct);
 
         var workInfo = await GetWorkDisplayInfoAsync(editions.Select(e => e.WorkId), ct);
@@ -218,7 +218,8 @@ public sealed class BookCatalogService(IApplicationDbContext db, ICoverDownloadQ
                 e.Language,
                 workInfo.TryGetValue(e.WorkId, out var w3) ? w3.GenreNames : [],
                 e.WorkId,
-                e.CoverType));
+                e.CoverType,
+                e.Publisher));
     }
 
     /// <summary>Denormalized title/authors/genres for a batch of works — same reason as <see cref="GetEditionDisplayInfoAsync"/>.</summary>
@@ -261,6 +262,7 @@ public sealed record EditionDisplayInfo(
     string? Language,
     IReadOnlyList<string> GenreNames,
     Guid WorkId = default,
-    CoverType CoverType = CoverType.Unknown);
+    CoverType CoverType = CoverType.Unknown,
+    string? Publisher = null);
 
 public sealed record WorkDisplayInfo(string Title, IReadOnlyList<string> AuthorNames, IReadOnlyList<string> GenreNames);

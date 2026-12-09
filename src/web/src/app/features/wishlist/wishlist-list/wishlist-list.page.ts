@@ -9,6 +9,7 @@ import { LanguageService } from '../../../core/i18n/language.service';
 import { genreDisplayName, translateGenreName } from '../../../shared/genre-display';
 import { languageDisplayLabel } from '../../../shared/language-display';
 import { WishlistApiService } from '../wishlist-api.service';
+import { matchesWishlistSearch } from '../wishlist-search';
 
 const UNKNOWN_LANGUAGE = '￿'; // sorts after every real language code
 const NO_GENRE = '￿'; // sorts after every real genre name
@@ -37,12 +38,6 @@ interface LanguageGroup {
   languageKey: string;
   languageLabel: string;
   genreGroups: GenreGroup[];
-}
-
-function matchesSearch(entry: WishlistEntry, query: string): boolean {
-  if (!query) return true;
-  const haystack = `${entry.workTitle} ${entry.authorNames.join(' ')}`.toLowerCase();
-  return haystack.includes(query);
 }
 
 function compareEntries(a: WishlistEntry, b: WishlistEntry, sortBy: SortField, dir: SortDirection): number {
@@ -112,7 +107,7 @@ export class WishlistListPage {
     const genres = this.genresResource.value();
 
     return this.listResource.value().filter((entry) => {
-      if (!matchesSearch(entry, query)) return false;
+      if (!matchesWishlistSearch(entry, query)) return false;
       if (format && entry.desiredFormat !== format) return false;
       if (priority !== '' && entry.priority !== priority) return false;
       if (outOfStockOnly && !entry.isOutOfStock) return false;

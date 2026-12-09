@@ -66,6 +66,19 @@ public sealed class LibraryItemEndpointsTests(ApiWebApplicationFactory factory) 
     }
 
     [Fact]
+    public async Task Listing_matches_q_case_insensitively_against_publisher()
+    {
+        var client = await AuthenticatedClientAsync("list-publisher-search@test.local");
+        await CreateLibraryItemAsync(client, "Дюн", ["Франк Хърбърт"], publisher: "Бард");
+        await CreateLibraryItemAsync(client, "Фондацията", ["Айзък Азимов"], publisher: "Колибри");
+
+        var results = await client.GetFromJsonAsync<JsonElement>("/api/v1/library-items?q=" + Uri.EscapeDataString("бард"));
+
+        var titles = results.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("workTitle").GetString()).ToList();
+        titles.Should().ContainSingle().Which.Should().Be("Дюн");
+    }
+
+    [Fact]
     public async Task Listing_can_be_filtered_by_genre()
     {
         var client = await AuthenticatedClientAsync("list-genre-filter@test.local");
@@ -152,12 +165,12 @@ public sealed class LibraryItemEndpointsTests(ApiWebApplicationFactory factory) 
     }
 
     private static async Task<(Guid WorkId, Guid LibraryItemId)> CreateLibraryItemAsync(
-        HttpClient client, string title, string[] authorNames, string[]? genreNames = null, string? isbn13 = null)
+        HttpClient client, string title, string[] authorNames, string[]? genreNames = null, string? isbn13 = null, string? publisher = null)
     {
         var response = await client.PostJsonAsync("/api/v1/library-items", new
         {
             work = new { title, authorNames, genreNames },
-            edition = new { isbn13 },
+            edition = new { isbn13, publisher },
             format = "Physical",
             acquisition = new { acquiredOn = "2026-01-01", method = "Bought" },
         });

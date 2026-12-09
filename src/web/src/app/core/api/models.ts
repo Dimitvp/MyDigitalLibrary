@@ -180,6 +180,7 @@ export interface WishlistEntry {
   language: string | null;
   genreNames: readonly string[];
   coverType: CoverType | null;
+  publisher: string | null;
 }
 
 export interface CreateWishlistEntryRequest {
