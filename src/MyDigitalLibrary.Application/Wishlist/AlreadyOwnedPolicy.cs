@@ -4,7 +4,18 @@ using MyDigitalLibrary.Domain.ValueObjects;
 namespace MyDigitalLibrary.Application.Wishlist;
 
 /// <summary>What the user wants: the book a wishlist entry would point at.</summary>
-public sealed record WishedBook(string? Title, Isbn? Isbn13, string? Language, BookFormat DesiredFormat);
+public sealed record WishedBook(string? Title, Isbn? Isbn13, string? Language, BookFormat DesiredFormat)
+{
+    /// <summary>An unparseable ISBN can't name an owned edition, so it simply doesn't take part in the check.</summary>
+    public static Isbn? ParseIsbn(string? isbn13)
+    {
+        if (string.IsNullOrWhiteSpace(isbn13))
+            return null;
+
+        var result = Isbn.TryCreate(isbn13);
+        return result.IsSuccess ? result.Value : null;
+    }
+}
 
 /// <summary>A copy currently on the user's shelf (Sold/GivenAway already excluded).</summary>
 public sealed record OwnedCopy(Guid WorkId, string Title, Isbn? Isbn13, string? Language, BookFormat Format);

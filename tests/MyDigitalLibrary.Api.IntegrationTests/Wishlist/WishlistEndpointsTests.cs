@@ -150,6 +150,64 @@ public sealed class WishlistEndpointsTests(ApiWebApplicationFactory factory) : I
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task Saving_edition_details_on_a_bare_wish_creates_and_links_an_edition()
+    {
+        var client = await AuthenticatedClientAsync("wishlist-save-edition-bare@test.local");
+        var entry = await CreateWishAsync(client, "Artemis", ["Andy Weir"], "Physical");
+
+        var response = await client.PutJsonAsync($"/api/v1/wishlist/{entry.GetProperty("id").GetString()}/edition", EditionBody("en", publisher: "Crown"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var saved = await response.Content.ReadFromJsonAsync<JsonElement>();
+        saved.GetProperty("preferredEditionId").ValueKind.Should().Be(JsonValueKind.String);
+        saved.GetProperty("language").GetString().Should().Be("en");
+        saved.GetProperty("publisher").GetString().Should().Be("Crown");
+    }
+
+    [Fact]
+    public async Task Saving_edition_details_updates_the_wishs_existing_edition()
+    {
+        var client = await AuthenticatedClientAsync("wishlist-save-edition-existing@test.local");
+        var entry = await CreateWishAsync(client, "The Martian", ["Andy Weir"], "Physical", language: "en");
+        var editionId = entry.GetProperty("preferredEditionId").GetString();
+
+        var response = await client.PutJsonAsync($"/api/v1/wishlist/{entry.GetProperty("id").GetString()}/edition", EditionBody("en", publisher: "Crown"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var saved = await response.Content.ReadFromJsonAsync<JsonElement>();
+        saved.GetProperty("preferredEditionId").GetString().Should().Be(editionId);
+        saved.GetProperty("publisher").GetString().Should().Be("Crown");
+    }
+
+    [Fact]
+    public async Task Saving_edition_details_is_blocked_when_the_new_language_makes_it_an_owned_book()
+    {
+        var client = await AuthenticatedClientAsync("wishlist-save-edition-owned@test.local");
+        await CreateOwnedPhysicalBookAsync(client, "Hyperion", ["Dan Simmons"], "bg");
+        var entry = await CreateWishAsync(client, "Hyperion", ["Dan Simmons"], "Physical", language: "en");
+        var id = entry.GetProperty("id").GetString();
+
+        var response = await client.PutJsonAsync($"/api/v1/wishlist/{id}/edition", EditionBody("bg"));
+
+        await AssertAlreadyOwnedAsync(response);
+        var unchanged = await client.GetFromJsonAsync<JsonElement>($"/api/v1/wishlist/{id}");
+        unchanged.GetProperty("language").GetString().Should().Be("en");
+    }
+
+    private static object EditionBody(string language, string? publisher = null) => new
+    {
+        isbn13 = (string?)null,
+        publisher,
+        language,
+        translator = (string?)null,
+        publicationYear = (int?)null,
+        pageCount = (int?)null,
+        coverType = "Unknown",
+        narrator = (string?)null,
+        durationMinutes = (int?)null,
+    };
+
     private static async Task AssertAlreadyOwnedAsync(HttpResponseMessage response)
     {
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -157,13 +215,14 @@ public sealed class WishlistEndpointsTests(ApiWebApplicationFactory factory) : I
         body.GetProperty("errorCode").GetString().Should().Be("wishlist_entry.already_owned");
     }
 
-    private static async Task<JsonElement> CreateWishAsync(HttpClient client, string title, string[] authorNames, string desiredFormat)
+    private static async Task<JsonElement> CreateWishAsync(HttpClient client, string title, string[] authorNames, string desiredFormat, string? language = null)
     {
         var response = await client.PostJsonAsync("/api/v1/wishlist", new
         {
             work = new { title, authorNames },
             desiredFormat,
             priority = 3,
+            language,
         });
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return await response.Content.ReadFromJsonAsync<JsonElement>();

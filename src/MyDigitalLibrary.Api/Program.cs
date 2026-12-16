@@ -119,6 +119,7 @@ builder.Services.AddScoped<EditionService>();
 builder.Services.AddScoped<LibraryItemService>();
 builder.Services.AddScoped<WishlistOwnershipGuard>();
 builder.Services.AddScoped<WishlistService>();
+builder.Services.AddScoped<WishlistEditionService>();
 builder.Services.AddScoped<ReadingSessionService>();
 builder.Services.AddScoped<ShelfService>();
 builder.Services.AddScoped<NoteService>();

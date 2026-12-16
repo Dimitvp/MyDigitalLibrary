@@ -7,6 +7,7 @@ import type {
   FindCoverResult,
   FulfillWishlistEntryRequest,
   LibraryItem,
+  UpdateEditionRequest,
   UpdateWishlistEntryRequest,
   WishlistEntry,
 } from '../../core/api/models';
@@ -27,6 +28,14 @@ export class WishlistApiService {
 
   update(id: string, request: UpdateWishlistEntryRequest): Observable<WishlistEntry> {
     return this.http.put<WishlistEntry>(`${this.baseUrl}/${id}`, request);
+  }
+
+  /**
+   * Saves the wish's edition details in one request: the server re-runs the
+   * already-owned check and creates and links an edition for a bare wish.
+   */
+  saveEdition(id: string, request: UpdateEditionRequest): Observable<WishlistEntry> {
+    return this.http.put<WishlistEntry>(`${this.baseUrl}/${id}/edition`, request);
   }
 
   delete(id: string): Observable<void> {

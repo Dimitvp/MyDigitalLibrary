@@ -1,5 +1,6 @@
 using MyDigitalLibrary.Api.Filters;
 using MyDigitalLibrary.Application.Abstractions;
+using MyDigitalLibrary.Application.Editions;
 using MyDigitalLibrary.Application.Wishlist;
 
 namespace MyDigitalLibrary.Api.Endpoints;
@@ -30,6 +31,11 @@ public static class WishlistEndpoints
 
         group.MapPut("/{id:guid}", async (Guid id, UpdateWishlistEntryRequest request, WishlistService service, ICurrentUser currentUser, CancellationToken ct)
             => Results.Ok(await service.UpdateAsync(id, request, currentUser.UserId, ct))).AddEndpointFilter<AntiforgeryFilter>();
+
+        // A wish's edition details are saved here, not through PUT /editions/{id},
+        // so the already-owned check runs and a bare wish gets its edition created.
+        group.MapPut("/{id:guid}/edition", async (Guid id, UpdateEditionRequest request, WishlistEditionService service, ICurrentUser currentUser, CancellationToken ct)
+            => Results.Ok(await service.SaveEditionAsync(id, request, currentUser.UserId, ct))).AddEndpointFilter<AntiforgeryFilter>();
 
         group.MapDelete("/{id:guid}", async (Guid id, WishlistService service, ICurrentUser currentUser, CancellationToken ct) =>
         {
