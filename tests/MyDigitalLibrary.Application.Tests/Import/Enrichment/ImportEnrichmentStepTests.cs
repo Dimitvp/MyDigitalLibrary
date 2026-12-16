@@ -107,6 +107,40 @@ public class ImportEnrichmentStepTests
         _coverQueue.DidNotReceiveWithAnyArgs().Enqueue(default, default!);
     }
 
+    [Fact]
+    public async Task Fills_in_only_genres_for_a_work_without_an_edition()
+    {
+        var work = new Work("Dune");
+
+        await _step.ApplyAsync(ImportedBook.WithoutEdition(work, BookFormat.Ebook, ["Frank Herbert"]), CancellationToken.None);
+
+        work.GenreIds.Should().Equal(FoundGenre.Id);
+        _coverQueue.DidNotReceiveWithAnyArgs().Enqueue(default, default!);
+    }
+
+    [Fact]
+    public async Task Looks_up_a_work_without_an_edition_by_its_wished_format_and_no_isbn()
+    {
+        var work = new Work("Dune");
+
+        await _step.ApplyAsync(ImportedBook.WithoutEdition(work, BookFormat.Audiobook, ["Frank Herbert"]), CancellationToken.None);
+
+        await _enrichmentService.Received(1).FindAsync(
+            Arg.Is<BookEnrichmentQuery>(q => q.Title == "Dune" && q.Isbn == null && q.Format == BookFormat.Audiobook),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Skips_the_lookup_for_a_work_without_an_edition_that_already_has_genres()
+    {
+        var work = new Work("Dune");
+        work.AddGenre(Guid.NewGuid());
+
+        await _step.ApplyAsync(ImportedBook.WithoutEdition(work, BookFormat.Physical, []), CancellationToken.None);
+
+        await _enrichmentService.DidNotReceiveWithAnyArgs().FindAsync(default!, default);
+    }
+
     private static (Work Work, Edition Edition) NewBook(BookFormat format = BookFormat.Physical)
     {
         var work = new Work("Dune");

@@ -3,7 +3,9 @@ using MyDigitalLibrary.Application.Abstractions;
 using MyDigitalLibrary.Application.Catalog;
 using MyDigitalLibrary.Application.Common;
 using MyDigitalLibrary.Application.Import;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Application.LibraryItems;
+using MyDigitalLibrary.Domain.Catalog;
 using MyDigitalLibrary.Domain.ValueObjects;
 
 namespace MyDigitalLibrary.Application.Wishlist;
@@ -12,7 +14,8 @@ public sealed class WishlistService(
     IApplicationDbContext db,
     BookCatalogService catalog,
     CompositeBookMetadataProvider metadataProvider,
-    WishlistOwnershipGuard ownershipGuard)
+    WishlistOwnershipGuard ownershipGuard,
+    IImportEnrichmentStep enrichmentStep)
 {
     public async Task<IReadOnlyList<WishlistEntryDto>> ListAsync(Guid userId, CancellationToken ct)
     {
@@ -45,6 +48,7 @@ public sealed class WishlistService(
 
         Guid workId;
         string? title;
+        Work? newWork = null;
 
         if (request.WorkId is { } existingWorkId)
         {
@@ -56,9 +60,9 @@ public sealed class WishlistService(
         }
         else
         {
-            var work = await catalog.ResolveOrCreateWorkAsync(request.Work!, ct);
-            workId = work.Id;
-            title = work.Title;
+            newWork = await catalog.ResolveOrCreateWorkAsync(request.Work!, ct);
+            workId = newWork.Id;
+            title = newWork.Title;
         }
 
         await ownershipGuard.EnsureNotAlreadyOwnedAsync(
@@ -68,9 +72,10 @@ public sealed class WishlistService(
         // them — creating the edition right away instead of discarding those
         // values and forcing the user to retype them on the edit page.
         var preferredEditionId = request.PreferredEditionId;
+        Edition? createdEdition = null;
         if (preferredEditionId is null && request.HasEditionDetails)
         {
-            var edition = await catalog.CreateEditionAsync(workId, new CreateEditionRequest(
+            createdEdition = await catalog.CreateEditionAsync(workId, new CreateEditionRequest(
                 request.DesiredFormat,
                 Isbn13: request.Isbn13,
                 Publisher: string.IsNullOrWhiteSpace(request.Publisher) ? null : request.Publisher.Trim(),
@@ -81,8 +86,13 @@ public sealed class WishlistService(
                 CoverType: request.CoverType,
                 Narrator: null,
                 DurationMinutes: null), ct);
-            preferredEditionId = edition.Id;
+            preferredEditionId = createdEdition.Id;
         }
+
+        // A wish typed in by hand gets the same cover/genre lookup as an import;
+        // a wish for a work already in the catalog keeps what that work has.
+        if (newWork is not null)
+            await enrichmentStep.ApplyAsync(ToImportedBook(newWork, createdEdition, request), ct);
 
         var entry = new Domain.Library.WishlistEntry(
             userId,
@@ -107,6 +117,14 @@ public sealed class WishlistService(
         }
 
         return WishlistEntryMapper.ToDto(entry, displayInfo.GetValueOrDefault(workId, EmptyDisplayInfo), editionInfo);
+    }
+
+    private static ImportedBook ToImportedBook(Work work, Edition? edition, CreateWishlistEntryRequest request)
+    {
+        var authorNames = request.Work?.AuthorNames ?? [];
+        return edition is null
+            ? ImportedBook.WithoutEdition(work, request.DesiredFormat, authorNames)
+            : new ImportedBook(work, edition, authorNames);
     }
 
     public async Task<WishlistEntryDto> GetAsync(Guid id, Guid userId, CancellationToken ct)
