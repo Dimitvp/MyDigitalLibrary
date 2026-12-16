@@ -498,3 +498,7 @@ npm-debug.log*
 /db-backup/*
 !/db-backup/README.md
 !/db-backup/pull-from-production.ps1
+
+# One-off local scratch scripts/files (e.g. _scratch_apply_covers.mjs) — never commit
+_scratch*
+scratch_*/
