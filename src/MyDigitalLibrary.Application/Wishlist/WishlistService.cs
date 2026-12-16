@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using MyDigitalLibrary.Application.Abstractions;
 using MyDigitalLibrary.Application.Catalog;
@@ -243,7 +242,7 @@ public sealed class WishlistService(IApplicationDbContext db, BookCatalogService
         var displayInfo = (await catalog.GetWorkDisplayInfoAsync([entry.WorkId], ct)).GetValueOrDefault(entry.WorkId, EmptyDisplayInfo);
 
         var candidate = await metadataProvider.SearchAsync(displayInfo.Title, displayInfo.AuthorNames, ct);
-        if (candidate?.CoverUrl is null || !TitleLooksLikeAMatch(displayInfo.Title, candidate.Title))
+        if (candidate?.CoverUrl is null || !TitleSimilarity.LooksLikeAMatch(displayInfo.Title, candidate.Title))
             return await BuildFindCoverResultAsync(entry, found: false, coverUrl: null, ct);
 
         var edition = await catalog.CreateEditionAsync(entry.WorkId, new CreateEditionRequest(
@@ -278,34 +277,6 @@ public sealed class WishlistService(IApplicationDbContext db, BookCatalogService
         var dto = WishlistEntryMapper.ToDto(entry, displayInfo.GetValueOrDefault(entry.WorkId, EmptyDisplayInfo), editionInfo);
         return new FindCoverResultDto(found, coverUrl, dto);
     }
-
-    /// <summary>
-    /// Loose word-overlap check, not exact equality — providers normalize
-    /// subtitles/punctuation differently. Requires at least half of the
-    /// shorter title's significant words to appear in the other, which is
-    /// enough to reject an unrelated book without being so strict it rejects
-    /// every real match over a translated/reformatted title.
-    /// </summary>
-    private static bool TitleLooksLikeAMatch(string ourTitle, string? candidateTitle)
-    {
-        if (string.IsNullOrWhiteSpace(candidateTitle))
-            return false;
-
-        var ourWords = SignificantWords(ourTitle);
-        var candidateWords = SignificantWords(candidateTitle);
-        if (ourWords.Count == 0 || candidateWords.Count == 0)
-            return false;
-
-        var overlap = ourWords.Count(w => candidateWords.Contains(w));
-        var shorterCount = Math.Min(ourWords.Count, candidateWords.Count);
-        return overlap >= Math.Max(1, shorterCount / 2);
-    }
-
-    private static HashSet<string> SignificantWords(string title) =>
-        Regex.Matches(title.ToLowerInvariant(), @"[\p{L}\p{Nd}]+")
-            .Select(m => m.Value)
-            .Where(w => w.Length > 2)
-            .ToHashSet();
 
     public async Task<LibraryItemDto> FulfillAsync(Guid id, FulfillWishlistEntryRequest request, Guid userId, CancellationToken ct)
     {

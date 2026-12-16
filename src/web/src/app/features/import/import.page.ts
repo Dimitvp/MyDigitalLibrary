@@ -50,7 +50,11 @@ export class ImportPage {
   protected readonly searching = signal(false);
   protected readonly submitting = signal(false);
   protected readonly searchError = signal<string | null>(null);
-  protected readonly result = signal<{ isbn13: string; candidate: BookMetadataCandidate } | null>(null);
+  protected readonly result = signal<{
+    isbn13: string;
+    candidate: BookMetadataCandidate;
+    suggestedGenreNames: readonly string[];
+  } | null>(null);
 
   protected readonly searchForm = new FormGroup<SearchControls>({
     query: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -89,7 +93,11 @@ export class ImportPage {
       .subscribe({
         next: (lookup) => {
           this.searching.set(false);
-          this.result.set({ isbn13: lookup.isbn13, candidate: lookup.candidate });
+          this.result.set({
+            isbn13: lookup.isbn13,
+            candidate: lookup.candidate,
+            suggestedGenreNames: lookup.suggestedGenreNames,
+          });
           this.prefillReviewForm(lookup.candidate);
         },
         error: () => {
@@ -118,6 +126,9 @@ export class ImportPage {
 
     this.submitting.set(true);
     const raw = this.reviewForm.getRawValue();
+    // The looked-up ISBN, cover and page count describe a print/ebook edition;
+    // an audiobook has its own, so none of them carry over to it.
+    const isAudiobook = raw.format === 'Audiobook';
 
     const request: CreateLibraryItemRequest = {
       editionId: null,
@@ -132,19 +143,19 @@ export class ImportPage {
           .filter((name) => name.length > 0),
         seriesName: null,
         seriesPosition: null,
-        genreNames: null,
+        genreNames: current.suggestedGenreNames.length > 0 ? [...current.suggestedGenreNames] : null,
       },
       edition: {
-        isbn13: current.isbn13,
+        isbn13: isAudiobook ? null : current.isbn13,
         publisher: raw.publisher || null,
         language: null,
         translator: null,
         publicationYear: raw.publicationYear,
-        pageCount: raw.pageCount,
+        pageCount: isAudiobook ? null : raw.pageCount,
         coverType: null,
         narrator: null,
         durationMinutes: null,
-        coverUrl: current.candidate.coverUrl,
+        coverUrl: isAudiobook ? null : current.candidate.coverUrl,
       },
       format: raw.format,
       status: null,

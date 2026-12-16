@@ -3,7 +3,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using MyDigitalLibrary.Api.IntegrationTests.Fixtures;
+using MyDigitalLibrary.Application.Abstractions;
+using MyDigitalLibrary.Application.Import.Enrichment;
+using MyDigitalLibrary.Domain.Catalog;
 
 namespace MyDigitalLibrary.Api.IntegrationTests.Import;
 
@@ -97,6 +101,38 @@ public sealed class CsvImportEndpointsTests(ApiWebApplicationFactory factory) : 
 
         var report = await client.GetFromJsonAsync<JsonElement>("/api/v1/duplicates");
         report.GetProperty("duplicateLibraryItems").EnumerateArray().Should().ContainSingle(g => g.GetProperty("count").GetInt32() == 2);
+    }
+
+    [Fact]
+    public async Task Imported_books_get_their_genres_from_the_enrichment_step()
+    {
+        var client = await AuthenticatedClientAsync("csv-enrichment@test.local");
+        var genre = await AddGenreAsync("Enrichment Test Genre");
+        var enrichment = factory.Services.GetRequiredService<StubBookEnrichmentService>();
+        enrichment.Result = new BookEnrichment(CoverUrl: null, [new GenreMatch(genre.Id, genre.Name)]);
+
+        try
+        {
+            await client.PostFileAsync("/api/v1/import/csv", "calibre.csv", "title,authors\nEnriched Book,Some Author");
+        }
+        finally
+        {
+            enrichment.Result = BookEnrichment.None;
+        }
+
+        var items = await client.GetFromJsonAsync<JsonElement>("/api/v1/library-items?pageSize=50");
+        var item = items.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("workTitle").GetString() == "Enriched Book");
+        item.GetProperty("genreNames").EnumerateArray().Select(g => g.GetString()).Should().Equal(genre.Name);
+    }
+
+    private async Task<Genre> AddGenreAsync(string name)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        var genre = new Genre(name);
+        db.Genres.Add(genre);
+        await db.SaveChangesAsync(CancellationToken.None);
+        return genre;
     }
 
     private async Task<HttpClient> AuthenticatedClientAsync(string email)

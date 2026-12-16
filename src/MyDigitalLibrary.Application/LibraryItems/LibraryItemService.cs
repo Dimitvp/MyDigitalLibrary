@@ -4,13 +4,14 @@ using Microsoft.EntityFrameworkCore;
 using MyDigitalLibrary.Application.Abstractions;
 using MyDigitalLibrary.Application.Catalog;
 using MyDigitalLibrary.Application.Common;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Domain.Enums;
 using MyDigitalLibrary.Domain.Library;
 using MyDigitalLibrary.Domain.ValueObjects;
 
 namespace MyDigitalLibrary.Application.LibraryItems;
 
-public sealed class LibraryItemService(IApplicationDbContext db, BookCatalogService catalog)
+public sealed class LibraryItemService(IApplicationDbContext db, BookCatalogService catalog, IImportEnrichmentStep enrichmentStep)
 {
     public async Task<PagedResult<LibraryItemDto>> ListAsync(
         BookFormat? format, OwnershipStatus? status, Guid? shelfId, string? q, Guid? genreId, string? readingStatus,
@@ -162,6 +163,9 @@ public sealed class LibraryItemService(IApplicationDbContext db, BookCatalogServ
                 request.Edition.CoverUrl);
 
             var edition = await catalog.CreateEditionAsync(work.Id, editionRequest, ct);
+            await enrichmentStep.ApplyAsync(
+                new ImportedBook(work, edition, request.Work!.AuthorNames ?? [], CoverAlreadyRequested: request.Edition.CoverUrl is not null), ct);
+
             editionId = edition.Id;
         }
 
