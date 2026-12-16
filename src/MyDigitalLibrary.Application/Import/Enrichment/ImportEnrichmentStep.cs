@@ -14,7 +14,7 @@ public sealed class ImportEnrichmentStep(IBookEnrichmentService enrichmentServic
     public async Task ApplyAsync(ImportedBook book, CancellationToken ct)
     {
         var needsGenres = book.Work.GenreIds.Count == 0;
-        var needsCover = book.Edition.CoverImageUrl is null && !book.CoverAlreadyRequested;
+        var needsCover = book.Edition is { CoverImageUrl: null } && !book.CoverAlreadyRequested;
 
         if (!needsGenres && !needsCover)
             return;
@@ -27,10 +27,10 @@ public sealed class ImportEnrichmentStep(IBookEnrichmentService enrichmentServic
                 book.Work.AddGenre(genre.Id);
         }
 
-        if (needsCover && enrichment.CoverUrl is { } coverUrl)
-            coverDownloadQueue.Enqueue(book.Edition.Id, coverUrl);
+        if (needsCover && enrichment.CoverUrl is { } coverUrl && book.Edition is { } edition)
+            coverDownloadQueue.Enqueue(edition.Id, coverUrl);
     }
 
     private static BookEnrichmentQuery ToQuery(ImportedBook book)
-        => new(book.Work.Title, book.AuthorNames, book.Edition.Isbn13, book.Edition.Format);
+        => new(book.Work.Title, book.AuthorNames, book.Edition?.Isbn13, book.Format);
 }
