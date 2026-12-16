@@ -4,13 +4,14 @@ using Microsoft.EntityFrameworkCore;
 using MyDigitalLibrary.Application.Abstractions;
 using MyDigitalLibrary.Application.Catalog;
 using MyDigitalLibrary.Application.Common;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Domain.Enums;
 using MyDigitalLibrary.Domain.Library;
 using MyDigitalLibrary.Domain.ValueObjects;
 
 namespace MyDigitalLibrary.Application.LibraryItems;
 
-public sealed class LibraryItemService(IApplicationDbContext db, BookCatalogService catalog)
+public sealed class LibraryItemService(IApplicationDbContext db, BookCatalogService catalog, IBookEnricher enricher)
 {
     public async Task<PagedResult<LibraryItemDto>> ListAsync(
         BookFormat? format, OwnershipStatus? status, Guid? shelfId, string? q, Guid? genreId, string? readingStatus,
@@ -154,12 +155,15 @@ public sealed class LibraryItemService(IApplicationDbContext db, BookCatalogServ
         }
         else
         {
-            var work = await catalog.ResolveOrCreateWorkAsync(request.Work!, ct);
+            var enrichment = await enricher.EnrichAsync(
+                BookEnrichment.For(request.Work!, request.Edition!.Isbn13, request.Edition.CoverUrl), ct);
+
+            var work = await catalog.ResolveOrCreateWorkAsync(request.Work! with { GenreNames = enrichment.GenreNames }, ct);
             var editionRequest = new CreateEditionRequest(
-                request.Format, request.Edition!.Isbn13, request.Edition.Publisher, request.Edition.Language,
+                request.Format, request.Edition.Isbn13, request.Edition.Publisher, request.Edition.Language,
                 request.Edition.Translator, request.Edition.PublicationYear, request.Edition.PageCount,
                 request.Edition.CoverType, request.Edition.Narrator, request.Edition.DurationMinutes,
-                request.Edition.CoverUrl);
+                enrichment.CoverUrl);
 
             var edition = await catalog.CreateEditionAsync(work.Id, editionRequest, ct);
             editionId = edition.Id;

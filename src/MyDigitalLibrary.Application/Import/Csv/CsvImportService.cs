@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MyDigitalLibrary.Application.Abstractions;
 using MyDigitalLibrary.Application.Catalog;
 using MyDigitalLibrary.Application.Common;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Domain.Catalog;
 using MyDigitalLibrary.Domain.Enums;
 using MyDigitalLibrary.Domain.Library;
@@ -18,9 +19,11 @@ namespace MyDigitalLibrary.Application.Import.Csv;
 /// -> Completed/Failed lifecycle still applies, it just all happens before
 /// the response is sent. One row failing (bad ISBN, missing series position,
 /// etc.) never aborts the rest of the file — each row is its own try/catch,
-/// counted into ImportJobStats.
+/// counted into ImportJobStats. Every newly created book goes through the
+/// standard <see cref="IBookEnricher"/> step so it gets a cover and genres;
+/// rows that reuse an existing edition are left exactly as they are.
 /// </summary>
-public sealed class CsvImportService(IApplicationDbContext db, BookCatalogService catalog)
+public sealed class CsvImportService(IApplicationDbContext db, BookCatalogService catalog, IBookEnricher enricher)
 {
     public async Task<ImportJobDto> ImportAsync(Stream csvStream, string? fileName, Guid userId, CancellationToken ct)
     {
@@ -104,13 +107,26 @@ public sealed class CsvImportService(IApplicationDbContext db, BookCatalogServic
         }
         else
         {
-            var work = await catalog.ResolveOrCreateWorkAsync(
-                new CreateWorkRequest(row.Title, null, null, row.PublicationYear, row.AuthorNames, row.SeriesName, row.SeriesPosition), ct);
+            var enrichment = await enricher.EnrichAsync(BookEnrichment.For(row.Title, row.AuthorNames, isbn), ct);
 
-            var edition = new Edition(work.Id, row.Format);
-            edition.SetIsbn(row.Format == BookFormat.Audiobook ? null : isbn);
-            edition.SetPublicationDetails(row.Publisher, null, null, row.PublicationYear, row.Format == BookFormat.Audiobook ? null : row.PageCount);
-            db.Editions.Add(edition);
+            var work = await catalog.ResolveOrCreateWorkAsync(
+                new CreateWorkRequest(
+                    row.Title, null, null, row.PublicationYear, row.AuthorNames, row.SeriesName, row.SeriesPosition,
+                    enrichment.GenreNames), ct);
+
+            var isAudiobook = row.Format == BookFormat.Audiobook;
+            var edition = await catalog.CreateEditionAsync(work.Id, new CreateEditionRequest(
+                row.Format,
+                Isbn13: isAudiobook ? null : isbn?.Value,
+                Publisher: row.Publisher,
+                Language: null,
+                Translator: null,
+                PublicationYear: row.PublicationYear,
+                PageCount: isAudiobook ? null : row.PageCount,
+                CoverType: null,
+                Narrator: null,
+                DurationMinutes: null,
+                CoverUrl: enrichment.CoverUrl), ct);
 
             workId = work.Id;
             editionId = edition.Id;

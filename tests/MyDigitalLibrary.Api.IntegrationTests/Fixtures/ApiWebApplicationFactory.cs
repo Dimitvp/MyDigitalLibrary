@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using Testcontainers.PostgreSql;
 
 namespace MyDigitalLibrary.Api.IntegrationTests.Fixtures;
@@ -33,6 +36,11 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>, I
                 ["SEED_ADMIN_PASSWORD"] = null,
             });
         });
+
+        // Import enrichment would otherwise call Open Library / Google Books on
+        // every created book — keep the suite offline and deterministic. The
+        // rest of the pipeline (steps, genre matching) still runs for real.
+        builder.ConfigureTestServices(services => services.AddScoped<IBookMetadataLookup, NoMetadataLookup>());
     }
 
     public async Task InitializeAsync() => await _postgres.StartAsync();

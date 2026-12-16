@@ -4,13 +4,15 @@ using MyDigitalLibrary.Application.Abstractions;
 using MyDigitalLibrary.Application.Catalog;
 using MyDigitalLibrary.Application.Common;
 using MyDigitalLibrary.Application.Import;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Application.LibraryItems;
 using MyDigitalLibrary.Domain.Enums;
 using MyDigitalLibrary.Domain.ValueObjects;
 
 namespace MyDigitalLibrary.Application.Wishlist;
 
-public sealed class WishlistService(IApplicationDbContext db, BookCatalogService catalog, CompositeBookMetadataProvider metadataProvider)
+public sealed class WishlistService(
+    IApplicationDbContext db, BookCatalogService catalog, CompositeBookMetadataProvider metadataProvider, IBookEnricher enricher)
 {
     public async Task<IReadOnlyList<WishlistEntryDto>> ListAsync(Guid userId, CancellationToken ct)
     {
@@ -43,6 +45,7 @@ public sealed class WishlistService(IApplicationDbContext db, BookCatalogService
 
         Guid workId;
         string? title;
+        Uri? coverUrl = null;
 
         if (request.WorkId is { } existingWorkId)
         {
@@ -54,9 +57,12 @@ public sealed class WishlistService(IApplicationDbContext db, BookCatalogService
         }
         else
         {
-            var work = await catalog.ResolveOrCreateWorkAsync(request.Work!, ct);
+            var enrichment = await enricher.EnrichAsync(BookEnrichment.For(request.Work!, request.Isbn13, coverUrl: null), ct);
+
+            var work = await catalog.ResolveOrCreateWorkAsync(request.Work! with { GenreNames = enrichment.GenreNames }, ct);
             workId = work.Id;
             title = work.Title;
+            coverUrl = enrichment.CoverUrl;
         }
 
         await EnsureNotAlreadyOwnedAsync(title, request.Isbn13, request.Language, request.DesiredFormat, userId, ct);
@@ -77,7 +83,8 @@ public sealed class WishlistService(IApplicationDbContext db, BookCatalogService
                 PageCount: request.PageCount,
                 CoverType: request.CoverType,
                 Narrator: null,
-                DurationMinutes: null), ct);
+                DurationMinutes: null,
+                CoverUrl: coverUrl), ct);
             preferredEditionId = edition.Id;
         }
 

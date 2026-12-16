@@ -16,6 +16,7 @@ using MyDigitalLibrary.Application.Editions;
 using MyDigitalLibrary.Application.Export;
 using MyDigitalLibrary.Application.Import;
 using MyDigitalLibrary.Application.Import.Csv;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Application.LibraryItems;
 using MyDigitalLibrary.Application.Loans;
 using MyDigitalLibrary.Application.Notes;
@@ -167,6 +168,15 @@ builder.Services.AddScoped<IBookMetadataProvider>(sp => sp.GetRequiredService<Go
 
 builder.Services.AddScoped<CompositeBookMetadataProvider>();
 builder.Services.AddScoped<ImportLookupService>();
+
+// The standard enrichment step every import path runs on a new book: one
+// provider lookup, then each registered step fills what's still missing
+// (in registration order). Add a step here to enrich another field.
+builder.Services.AddScoped<IBookMetadataLookup, ProviderBookMetadataLookup>();
+builder.Services.AddScoped<IGenreAssigner, ExistingGenreAssigner>();
+builder.Services.AddScoped<IBookEnrichmentStep, CoverLookupStep>();
+builder.Services.AddScoped<IBookEnrichmentStep, GenreAssignmentStep>();
+builder.Services.AddScoped<IBookEnricher, BookEnrichmentPipeline>();
 
 builder.Services.AddHttpClient("covers", http => http.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<CoverDownloadQueue>();
