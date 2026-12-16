@@ -116,6 +116,7 @@ builder.Services.AddScoped<BookCatalogService>();
 builder.Services.AddScoped<WorkService>();
 builder.Services.AddScoped<EditionService>();
 builder.Services.AddScoped<LibraryItemService>();
+builder.Services.AddScoped<WishlistOwnershipGuard>();
 builder.Services.AddScoped<WishlistService>();
 builder.Services.AddScoped<ReadingSessionService>();
 builder.Services.AddScoped<ShelfService>();

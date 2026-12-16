@@ -110,6 +110,75 @@ public sealed class WishlistEndpointsTests(ApiWebApplicationFactory factory) : I
         entry.GetProperty("preferredEditionId").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    [Fact]
+    public async Task Update_is_blocked_when_linking_the_edition_already_owned()
+    {
+        var client = await AuthenticatedClientAsync("wishlist-update-owned-edition@test.local");
+        var ownedEditionId = await CreateOwnedPhysicalBookAsync(client, "Project Hail Mary", ["Andy Weir"], "en", isbn13: "9780593135204");
+        var entry = await CreateWishAsync(client, "Project Hail Mary (signed)", ["Andy Weir"], "Physical");
+
+        var response = await client.PutJsonAsync($"/api/v1/wishlist/{entry.GetProperty("id").GetGuid()}",
+            UpdateBody(entry, desiredFormat: "Physical", preferredEditionId: ownedEditionId));
+
+        await AssertAlreadyOwnedAsync(response);
+    }
+
+    [Fact]
+    public async Task Update_is_blocked_when_changing_the_format_to_the_one_already_owned()
+    {
+        var client = await AuthenticatedClientAsync("wishlist-update-owned-format@test.local");
+        await CreateOwnedPhysicalBookAsync(client, "The Martian", ["Andy Weir"], "en");
+        var entry = await CreateWishAsync(client, "The Martian", ["Andy Weir"], "Ebook");
+
+        var response = await client.PutJsonAsync($"/api/v1/wishlist/{entry.GetProperty("id").GetGuid()}",
+            UpdateBody(entry, desiredFormat: "Physical", preferredEditionId: null));
+
+        await AssertAlreadyOwnedAsync(response);
+    }
+
+    [Fact]
+    public async Task Update_that_keeps_format_and_edition_is_not_rechecked()
+    {
+        var client = await AuthenticatedClientAsync("wishlist-update-note-only@test.local");
+        var entry = await CreateWishAsync(client, "Artemis", ["Andy Weir"], "Physical");
+        // Bought after it was wished for: editing the wish's note must still work.
+        await CreateOwnedPhysicalBookAsync(client, "Artemis", ["Andy Weir"], "en");
+
+        var response = await client.PutJsonAsync($"/api/v1/wishlist/{entry.GetProperty("id").GetGuid()}",
+            UpdateBody(entry, desiredFormat: "Physical", preferredEditionId: null, note: "gift for a friend"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private static async Task AssertAlreadyOwnedAsync(HttpResponseMessage response)
+    {
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("errorCode").GetString().Should().Be("wishlist_entry.already_owned");
+    }
+
+    private static async Task<JsonElement> CreateWishAsync(HttpClient client, string title, string[] authorNames, string desiredFormat)
+    {
+        var response = await client.PostJsonAsync("/api/v1/wishlist", new
+        {
+            work = new { title, authorNames },
+            desiredFormat,
+            priority = 3,
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static object UpdateBody(JsonElement entry, string desiredFormat, Guid? preferredEditionId, string? note = null) => new
+    {
+        desiredFormat,
+        priority = entry.GetProperty("priority").GetInt32(),
+        preferredEditionId,
+        maxPrice = (object?)null,
+        note,
+        isOutOfStock = false,
+    };
+
     private async Task<HttpClient> AuthenticatedClientAsync(string email)
     {
         await AuthenticatedClientExtensions.CreateUserAsync(factory.Services, email);
@@ -118,15 +187,17 @@ public sealed class WishlistEndpointsTests(ApiWebApplicationFactory factory) : I
         return client;
     }
 
-    private static async Task CreateOwnedPhysicalBookAsync(HttpClient client, string title, string[] authorNames, string language)
+    private static async Task<Guid> CreateOwnedPhysicalBookAsync(HttpClient client, string title, string[] authorNames, string language, string? isbn13 = null)
     {
         var response = await client.PostJsonAsync("/api/v1/library-items", new
         {
             work = new { title, authorNames },
-            edition = new { language },
+            edition = new { language, isbn13 },
             format = "Physical",
             acquisition = new { acquiredOn = "2026-01-01", method = "Bought" },
         });
         response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var item = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return item.GetProperty("editionId").GetGuid();
     }
 }
