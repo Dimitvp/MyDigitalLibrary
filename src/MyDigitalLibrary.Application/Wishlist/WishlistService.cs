@@ -5,12 +5,17 @@ using MyDigitalLibrary.Application.Catalog;
 using MyDigitalLibrary.Application.Common;
 using MyDigitalLibrary.Application.Import;
 using MyDigitalLibrary.Application.LibraryItems;
+using MyDigitalLibrary.Application.Wishlist.Ownership;
 using MyDigitalLibrary.Domain.Enums;
 using MyDigitalLibrary.Domain.ValueObjects;
 
 namespace MyDigitalLibrary.Application.Wishlist;
 
-public sealed class WishlistService(IApplicationDbContext db, BookCatalogService catalog, CompositeBookMetadataProvider metadataProvider)
+public sealed class WishlistService(
+    IApplicationDbContext db,
+    BookCatalogService catalog,
+    CompositeBookMetadataProvider metadataProvider,
+    AlreadyOwnedGuard alreadyOwnedGuard)
 {
     public async Task<IReadOnlyList<WishlistEntryDto>> ListAsync(Guid userId, CancellationToken ct)
     {
@@ -59,7 +64,8 @@ public sealed class WishlistService(IApplicationDbContext db, BookCatalogService
             title = work.Title;
         }
 
-        await EnsureNotAlreadyOwnedAsync(title, request.Isbn13, request.Language, request.DesiredFormat, userId, ct);
+        await alreadyOwnedGuard.EnsureNotOwnedAsync(
+            new WishCandidate(title, request.DesiredFormat, request.Isbn13, request.Language), userId, ct);
 
         // If the caller already filled in edition details on the add form, keep
         // them — creating the edition right away instead of discarding those
@@ -106,66 +112,6 @@ public sealed class WishlistService(IApplicationDbContext db, BookCatalogService
         return WishlistEntryMapper.ToDto(entry, displayInfo.GetValueOrDefault(workId, EmptyDisplayInfo), editionInfo);
     }
 
-    /// <summary>
-    /// Blocks adding a wish for a book already in "Имам я" (LibraryItems),
-    /// checked by title and ISBN. Sold/GivenAway items don't count — the user
-    /// no longer has those, so wanting one again is legitimate. An exact ISBN
-    /// match always blocks (it names one specific edition, so it can only ever
-    /// mean "the exact thing I already have"). A title match blocks only when
-    /// it's a genuine 1:1 duplicate — same format AND (as far as we know) the
-    /// same language as an owned copy. Owning the ebook doesn't mean you don't
-    /// also want the physical copy, and owning a Bulgarian edition doesn't
-    /// make wanting the English original a duplicate — those are legitimate
-    /// separate wants, not re-requests of what's already on the shelf.
-    /// </summary>
-    private async Task EnsureNotAlreadyOwnedAsync(string? title, string? isbn13, string? language, BookFormat desiredFormat, Guid userId, CancellationToken ct)
-    {
-        Isbn? requestedIsbn = null;
-        if (!string.IsNullOrWhiteSpace(isbn13))
-        {
-            var isbnResult = Isbn.TryCreate(isbn13);
-            if (isbnResult.IsSuccess)
-                requestedIsbn = isbnResult.Value;
-        }
-
-        if (requestedIsbn is null && string.IsNullOrWhiteSpace(title))
-            return;
-
-        var owned = await (
-            from li in db.LibraryItems
-            join e in db.Editions on li.EditionId equals e.Id
-            join w in db.Works on e.WorkId equals w.Id
-            where li.UserId == userId && li.Status != OwnershipStatus.Sold && li.Status != OwnershipStatus.GivenAway
-            select new { w.Id, w.Title, e.Isbn13, e.Language, li.Format })
-            .AsNoTracking()
-            .ToListAsync(ct);
-
-        if (requestedIsbn is not null)
-        {
-            var isbnMatch = owned.FirstOrDefault(o => o.Isbn13 == requestedIsbn);
-            if (isbnMatch is not null)
-                throw AlreadyOwned(isbnMatch.Id, isbnMatch.Title);
-        }
-
-        if (!string.IsNullOrWhiteSpace(title))
-        {
-            var trimmedTitle = title.Trim();
-            var titleMatches = owned.Where(o => string.Equals(o.Title.Trim(), trimmedTitle, StringComparison.OrdinalIgnoreCase)).ToList();
-
-            var exactMatch = titleMatches.FirstOrDefault(o =>
-                o.Format == desiredFormat &&
-                (string.IsNullOrWhiteSpace(language) || string.IsNullOrWhiteSpace(o.Language) || string.Equals(o.Language, language, StringComparison.OrdinalIgnoreCase)));
-
-            if (exactMatch is not null)
-                throw AlreadyOwned(exactMatch.Id, exactMatch.Title);
-        }
-    }
-
-    private static ConflictException AlreadyOwned(Guid workId, string title) =>
-        new("wishlist_entry.already_owned",
-            $"You already have '{title}' in your library.",
-            new Dictionary<string, object?> { ["existingWorkId"] = workId, ["existingWorkTitle"] = title });
-
     public async Task<WishlistEntryDto> GetAsync(Guid id, Guid userId, CancellationToken ct)
     {
         var entry = await db.WishlistEntries.AsNoTracking().FirstOrDefaultAsync(w => w.Id == id && w.UserId == userId, ct)
@@ -193,6 +139,12 @@ public sealed class WishlistService(IApplicationDbContext db, BookCatalogService
             if (!editionExists)
                 throw new NotFoundException("edition.not_found", $"Edition '{editionId}' was not found.");
         }
+
+        // Re-run the already-owned check only when the edit changes what the
+        // wish points at — a priority/note change must never get blocked.
+        var before = await alreadyOwnedGuard.DescribeAsync(entry.WorkId, entry.DesiredFormat, entry.PreferredEditionId, ct);
+        var after = await alreadyOwnedGuard.DescribeAsync(entry.WorkId, request.DesiredFormat, request.PreferredEditionId, ct);
+        await alreadyOwnedGuard.EnsureChangeNotOwnedAsync(before, after, userId, ct);
 
         entry.Update(
             request.DesiredFormat,
