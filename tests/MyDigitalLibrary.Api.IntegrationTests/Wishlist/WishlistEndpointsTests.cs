@@ -3,7 +3,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using MyDigitalLibrary.Api.IntegrationTests.Fixtures;
+using MyDigitalLibrary.Application.Abstractions;
+using MyDigitalLibrary.Application.Import.Enrichment;
+using MyDigitalLibrary.Domain.Catalog;
 
 namespace MyDigitalLibrary.Api.IntegrationTests.Wishlist;
 
@@ -178,6 +182,44 @@ public sealed class WishlistEndpointsTests(ApiWebApplicationFactory factory) : I
         note,
         isOutOfStock = false,
     };
+
+    [Fact]
+    public async Task Create_for_a_new_work_gets_its_genres_from_the_enrichment_step()
+    {
+        var client = await AuthenticatedClientAsync("wishlist-enrichment@test.local");
+        var genre = await AddGenreAsync("Wishlist Enrichment Test Genre");
+        var enrichment = factory.Services.GetRequiredService<StubBookEnrichmentService>();
+        enrichment.Result = new BookEnrichment(CoverUrl: null, [new GenreMatch(genre.Id, genre.Name)]);
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await client.PostJsonAsync("/api/v1/wishlist", new
+            {
+                work = new { title = "Enriched Wish", authorNames = new[] { "Some Author" } },
+                desiredFormat = "Physical",
+                priority = 3,
+            });
+        }
+        finally
+        {
+            enrichment.Result = BookEnrichment.None;
+        }
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var entry = await response.Content.ReadFromJsonAsync<JsonElement>();
+        entry.GetProperty("genreNames").EnumerateArray().Select(g => g.GetString()).Should().Equal(genre.Name);
+    }
+
+    private async Task<Genre> AddGenreAsync(string name)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        var genre = new Genre(name);
+        db.Genres.Add(genre);
+        await db.SaveChangesAsync(CancellationToken.None);
+        return genre;
+    }
 
     private async Task<HttpClient> AuthenticatedClientAsync(string email)
     {
