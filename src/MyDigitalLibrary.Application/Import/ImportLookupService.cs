@@ -1,11 +1,17 @@
 using MyDigitalLibrary.Application.Common;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Domain.ValueObjects;
 
 namespace MyDigitalLibrary.Application.Import;
 
 public sealed record ImportLookupRequest(string? Url, string? Isbn);
 
-public sealed record ImportLookupResult(string Isbn13, BookMetadataCandidate Candidate, IReadOnlyList<BookMetadataCandidate> Alternates);
+/// <param name="SuggestedGenreNames">The candidate's provider categories mapped onto existing catalog genres, so the confirm screen can save them with the book.</param>
+public sealed record ImportLookupResult(
+    string Isbn13,
+    BookMetadataCandidate Candidate,
+    IReadOnlyList<BookMetadataCandidate> Alternates,
+    IReadOnlyList<string> SuggestedGenreNames);
 
 /// <summary>
 /// Orchestrates the plan section 5.1 pipeline for <c>POST /api/v1/import/lookup</c>:
@@ -14,7 +20,10 @@ public sealed record ImportLookupResult(string Isbn13, BookMetadataCandidate Can
 /// composite <c>POST /library-items</c>/<c>POST /wishlist</c> endpoints (plan section 4),
 /// not through this one.
 /// </summary>
-public sealed class ImportLookupService(CompositeBookLinkResolver linkResolver, CompositeBookMetadataProvider metadataProvider)
+public sealed class ImportLookupService(
+    CompositeBookLinkResolver linkResolver,
+    CompositeBookMetadataProvider metadataProvider,
+    IGenreClassifier genreClassifier)
 {
     public async Task<ImportLookupResult> LookupAsync(ImportLookupRequest request, CancellationToken ct)
     {
@@ -33,7 +42,9 @@ public sealed class ImportLookupService(CompositeBookLinkResolver linkResolver, 
         if (merged is null)
             throw new NotFoundException("import.metadata_not_found", $"No provider had metadata for ISBN {isbn.Value}.");
 
-        return new ImportLookupResult(isbn.Value, merged, alternates);
+        var suggestedGenres = await genreClassifier.ClassifyAsync(merged.Genres, ct);
+
+        return new ImportLookupResult(isbn.Value, merged, alternates, suggestedGenres.Select(g => g.Name).ToList());
     }
 
     private async Task<Isbn> ResolveIsbnFromUrlAsync(string rawUrl, CancellationToken ct)

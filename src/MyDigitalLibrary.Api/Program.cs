@@ -16,6 +16,7 @@ using MyDigitalLibrary.Application.Editions;
 using MyDigitalLibrary.Application.Export;
 using MyDigitalLibrary.Application.Import;
 using MyDigitalLibrary.Application.Import.Csv;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Application.LibraryItems;
 using MyDigitalLibrary.Application.Loans;
 using MyDigitalLibrary.Application.Notes;
@@ -168,6 +169,13 @@ builder.Services.AddScoped<IBookMetadataProvider>(sp => sp.GetRequiredService<Go
 
 builder.Services.AddScoped<CompositeBookMetadataProvider>();
 builder.Services.AddScoped<ImportLookupService>();
+
+// Cover + genre enrichment: the standard last step of every import path.
+builder.Services.AddSingleton(GenreKeywordMap.Default);
+builder.Services.AddSingleton<GenreKeywordMatcher>();
+builder.Services.AddScoped<IGenreClassifier, CatalogGenreClassifier>();
+builder.Services.AddScoped<IBookEnrichmentService, BookEnrichmentService>();
+builder.Services.AddScoped<IImportEnrichmentStep, ImportEnrichmentStep>();
 
 builder.Services.AddHttpClient("covers", http => http.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<CoverDownloadQueue>();

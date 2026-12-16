@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MyDigitalLibrary.Application.Abstractions;
 using MyDigitalLibrary.Application.Catalog;
 using MyDigitalLibrary.Application.Common;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Domain.Catalog;
 using MyDigitalLibrary.Domain.Enums;
 using MyDigitalLibrary.Domain.Library;
@@ -18,9 +19,11 @@ namespace MyDigitalLibrary.Application.Import.Csv;
 /// -> Completed/Failed lifecycle still applies, it just all happens before
 /// the response is sent. One row failing (bad ISBN, missing series position,
 /// etc.) never aborts the rest of the file — each row is its own try/catch,
-/// counted into ImportJobStats.
+/// counted into ImportJobStats. Every row, new or matched to an existing
+/// edition, goes through <see cref="IImportEnrichmentStep"/> so a book
+/// missing a cover or genres gets them filled in by the import itself.
 /// </summary>
-public sealed class CsvImportService(IApplicationDbContext db, BookCatalogService catalog)
+public sealed class CsvImportService(IApplicationDbContext db, BookCatalogService catalog, IImportEnrichmentStep enrichmentStep)
 {
     public async Task<ImportJobDto> ImportAsync(Stream csvStream, string? fileName, Guid userId, CancellationToken ct)
     {
@@ -89,50 +92,50 @@ public sealed class CsvImportService(IApplicationDbContext db, BookCatalogServic
             isbn = isbnResult.IsSuccess ? isbnResult.Value : null;
         }
 
-        Guid workId;
-        Guid editionId;
-
-        // Bulk import reuses a matching existing edition by ISBN rather than
-        // throwing edition.duplicate the way the single-item composite create
-        // does — re-importing the same file, or an overlapping library, is
-        // the normal case here, not an error.
-        var existingEdition = isbn is null ? null : await db.Editions.FirstOrDefaultAsync(e => e.Isbn13 == isbn, ct);
-        if (existingEdition is not null)
-        {
-            editionId = existingEdition.Id;
-            workId = existingEdition.WorkId;
-        }
-        else
-        {
-            var work = await catalog.ResolveOrCreateWorkAsync(
-                new CreateWorkRequest(row.Title, null, null, row.PublicationYear, row.AuthorNames, row.SeriesName, row.SeriesPosition), ct);
-
-            var edition = new Edition(work.Id, row.Format);
-            edition.SetIsbn(row.Format == BookFormat.Audiobook ? null : isbn);
-            edition.SetPublicationDetails(row.Publisher, null, null, row.PublicationYear, row.Format == BookFormat.Audiobook ? null : row.PageCount);
-            db.Editions.Add(edition);
-
-            workId = work.Id;
-            editionId = edition.Id;
-        }
+        var (work, edition) = await ResolveOrCreateBookAsync(row, isbn, ct);
+        await enrichmentStep.ApplyAsync(new ImportedBook(work, edition, row.AuthorNames), ct);
 
         if (row.WantToRead)
         {
-            db.WishlistEntries.Add(new WishlistEntry(userId, workId, row.Format, priority: 3, DateOnly.FromDateTime(DateTime.UtcNow)));
+            db.WishlistEntries.Add(new WishlistEntry(userId, work.Id, row.Format, priority: 3, DateOnly.FromDateTime(DateTime.UtcNow)));
         }
         else
         {
             var acquisition = new Acquisition(row.AcquiredOn ?? DateOnly.FromDateTime(DateTime.UtcNow), AcquisitionMethod.Bought, null, "CSV import");
-            db.LibraryItems.Add(new LibraryItem(userId, editionId, row.Format, acquisition));
+            db.LibraryItems.Add(new LibraryItem(userId, edition.Id, row.Format, acquisition));
 
-            if (row.Rating is { } rating && !await db.WorkRatings.AnyAsync(r => r.UserId == userId && r.WorkId == workId, ct))
-                db.WorkRatings.Add(new WorkRating(userId, workId, rating, DateTimeOffset.UtcNow));
+            if (row.Rating is { } rating && !await db.WorkRatings.AnyAsync(r => r.UserId == userId && r.WorkId == work.Id, ct))
+                db.WorkRatings.Add(new WorkRating(userId, work.Id, rating, DateTimeOffset.UtcNow));
 
-            if (row.Review is not null && !await db.Reviews.AnyAsync(r => r.UserId == userId && r.WorkId == workId, ct))
-                db.Reviews.Add(new Review(userId, workId, row.Review, DateTimeOffset.UtcNow));
+            if (row.Review is not null && !await db.Reviews.AnyAsync(r => r.UserId == userId && r.WorkId == work.Id, ct))
+                db.Reviews.Add(new Review(userId, work.Id, row.Review, DateTimeOffset.UtcNow));
         }
 
         await db.SaveChangesAsync(ct);
+    }
+
+    // Bulk import reuses a matching existing edition by ISBN rather than
+    // throwing edition.duplicate the way the single-item composite create
+    // does — re-importing the same file, or an overlapping library, is
+    // the normal case here, not an error.
+    private async Task<(Work Work, Edition Edition)> ResolveOrCreateBookAsync(ParsedBookRow row, Isbn? isbn, CancellationToken ct)
+    {
+        var existingEdition = isbn is null ? null : await db.Editions.FirstOrDefaultAsync(e => e.Isbn13 == isbn, ct);
+        if (existingEdition is not null)
+        {
+            var existingWork = await db.Works.FirstAsync(w => w.Id == existingEdition.WorkId, ct);
+            return (existingWork, existingEdition);
+        }
+
+        var work = await catalog.ResolveOrCreateWorkAsync(
+            new CreateWorkRequest(row.Title, null, null, row.PublicationYear, row.AuthorNames, row.SeriesName, row.SeriesPosition), ct);
+
+        var edition = new Edition(work.Id, row.Format);
+        edition.SetIsbn(row.Format == BookFormat.Audiobook ? null : isbn);
+        edition.SetPublicationDetails(row.Publisher, null, null, row.PublicationYear, row.Format == BookFormat.Audiobook ? null : row.PageCount);
+        db.Editions.Add(edition);
+
+        return (work, edition);
     }
 
     private static ImportJobDto ToDto(ImportJob job) => new(

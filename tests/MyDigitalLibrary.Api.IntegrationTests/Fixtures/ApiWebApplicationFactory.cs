@@ -1,6 +1,10 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using Testcontainers.PostgreSql;
 
 namespace MyDigitalLibrary.Api.IntegrationTests.Fixtures;
@@ -32,6 +36,13 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>, I
                 ["SEED_ADMIN_EMAIL"] = null,
                 ["SEED_ADMIN_PASSWORD"] = null,
             });
+        });
+
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IBookEnrichmentService>();
+            services.AddSingleton<StubBookEnrichmentService>();
+            services.AddSingleton<IBookEnrichmentService>(sp => sp.GetRequiredService<StubBookEnrichmentService>());
         });
     }
 

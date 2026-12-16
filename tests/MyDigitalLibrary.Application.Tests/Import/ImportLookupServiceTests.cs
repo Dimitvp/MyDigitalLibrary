@@ -1,6 +1,7 @@
 using FluentAssertions;
 using MyDigitalLibrary.Application.Common;
 using MyDigitalLibrary.Application.Import;
+using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Domain.ValueObjects;
 using NSubstitute;
 
@@ -100,6 +101,33 @@ public class ImportLookupServiceTests
         (await act.Should().ThrowAsync<NotFoundException>()).Which.ErrorCode.Should().Be("import.metadata_not_found");
     }
 
-    private static ImportLookupService BuildService(IBookLinkResolver linkResolver, IBookMetadataProvider metadataProvider)
-        => new(new CompositeBookLinkResolver([linkResolver]), new CompositeBookMetadataProvider([metadataProvider]));
+    [Fact]
+    public async Task Suggests_the_catalog_genres_the_candidates_categories_map_to()
+    {
+        var metadataProvider = Substitute.For<IBookMetadataProvider>();
+        metadataProvider.LookupByIsbnAsync(Isbn, Arg.Any<CancellationToken>()).Returns(Candidate with { Genres = ["Fiction"] });
+        var genreClassifier = Substitute.For<IGenreClassifier>();
+        genreClassifier.ClassifyAsync(Arg.Is<IReadOnlyList<string>>(c => c.SequenceEqual(new[] { "Fiction" })), Arg.Any<CancellationToken>())
+            .Returns([new GenreMatch(Guid.NewGuid(), "Художествена литература")]);
+
+        var service = BuildService(Substitute.For<IBookLinkResolver>(), metadataProvider, genreClassifier);
+
+        var result = await service.LookupAsync(new ImportLookupRequest(Url: null, Isbn: "9780441013593"), CancellationToken.None);
+
+        result.SuggestedGenreNames.Should().Equal("Художествена литература");
+    }
+
+    private static ImportLookupService BuildService(
+        IBookLinkResolver linkResolver, IBookMetadataProvider metadataProvider, IGenreClassifier? genreClassifier = null)
+        => new(
+            new CompositeBookLinkResolver([linkResolver]),
+            new CompositeBookMetadataProvider([metadataProvider]),
+            genreClassifier ?? ClassifierWithNoMatches());
+
+    private static IGenreClassifier ClassifierWithNoMatches()
+    {
+        var classifier = Substitute.For<IGenreClassifier>();
+        classifier.ClassifyAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        return classifier;
+    }
 }

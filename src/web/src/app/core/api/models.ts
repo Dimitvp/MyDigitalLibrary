@@ -282,6 +282,7 @@ export interface ImportLookupResult {
   isbn13: string;
   candidate: BookMetadataCandidate;
   alternates: readonly BookMetadataCandidate[];
+  suggestedGenreNames: readonly string[];
 }
 
 export interface PagedResult<T> {
