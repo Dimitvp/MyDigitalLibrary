@@ -6,7 +6,6 @@ using MyDigitalLibrary.Application.Import;
 using MyDigitalLibrary.Application.Import.Enrichment;
 using MyDigitalLibrary.Application.LibraryItems;
 using MyDigitalLibrary.Domain.Catalog;
-using MyDigitalLibrary.Domain.Enums;
 using MyDigitalLibrary.Domain.ValueObjects;
 
 namespace MyDigitalLibrary.Application.Wishlist;
@@ -67,7 +66,7 @@ public sealed class WishlistService(
         }
 
         await ownershipGuard.EnsureNotAlreadyOwnedAsync(
-            new WishedBook(title, ParseIsbnOrNull(request.Isbn13), request.Language, request.DesiredFormat), userId, ct);
+            new WishedBook(title, WishedBook.ParseIsbn(request.Isbn13), request.Language, request.DesiredFormat), userId, ct);
 
         // If the caller already filled in edition details on the add form, keep
         // them — creating the edition right away instead of discarding those
@@ -128,16 +127,6 @@ public sealed class WishlistService(
             : new ImportedBook(work, edition, authorNames);
     }
 
-    // An unparseable ISBN can't name an owned edition, so it simply doesn't take part in the check.
-    private static Isbn? ParseIsbnOrNull(string? isbn13)
-    {
-        if (string.IsNullOrWhiteSpace(isbn13))
-            return null;
-
-        var result = Isbn.TryCreate(isbn13);
-        return result.IsSuccess ? result.Value : null;
-    }
-
     public async Task<WishlistEntryDto> GetAsync(Guid id, Guid userId, CancellationToken ct)
     {
         var entry = await db.WishlistEntries.AsNoTracking().FirstOrDefaultAsync(w => w.Id == id && w.UserId == userId, ct)
@@ -171,7 +160,7 @@ public sealed class WishlistService(
         // start failing because of something bought since it was added.
         if (request.DesiredFormat != entry.DesiredFormat || request.PreferredEditionId != entry.PreferredEditionId)
             await ownershipGuard.EnsureNotAlreadyOwnedAsync(
-                await DescribeWishAsync(entry.WorkId, request.PreferredEditionId, request.DesiredFormat, ct), userId, ct);
+                await ownershipGuard.DescribeAsync(entry.WorkId, request.PreferredEditionId, request.DesiredFormat, ct), userId, ct);
 
         entry.Update(
             request.DesiredFormat,
@@ -192,21 +181,6 @@ public sealed class WishlistService(
         }
 
         return WishlistEntryMapper.ToDto(entry, displayInfo.GetValueOrDefault(entry.WorkId, EmptyDisplayInfo), editionInfo);
-    }
-
-    private async Task<WishedBook> DescribeWishAsync(Guid workId, Guid? editionId, BookFormat desiredFormat, CancellationToken ct)
-    {
-        var title = await db.Works.AsNoTracking().Where(w => w.Id == workId).Select(w => w.Title).FirstOrDefaultAsync(ct);
-
-        if (editionId is null)
-            return new WishedBook(title, Isbn13: null, Language: null, desiredFormat);
-
-        var edition = await db.Editions.AsNoTracking()
-            .Where(e => e.Id == editionId)
-            .Select(e => new { e.Isbn13, e.Language })
-            .FirstAsync(ct);
-
-        return new WishedBook(title, edition.Isbn13, edition.Language, desiredFormat);
     }
 
     public async Task DeleteAsync(Guid id, Guid userId, CancellationToken ct)

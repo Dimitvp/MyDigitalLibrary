@@ -4,9 +4,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { Observable, switchMap } from 'rxjs';
 import { CatalogApiService } from '../../../core/api/catalog-api.service';
-import type { BookFormat, CoverType, Edition, WishlistEntry, WorkDetail } from '../../../core/api/models';
+import type { BookFormat, CoverType, Edition, UpdateEditionRequest, WishlistEntry, WorkDetail } from '../../../core/api/models';
 import { GenrePickerComponent } from '../../../shared/ui/genre-picker/genre-picker.component';
 import { WishlistApiService } from '../wishlist-api.service';
 
@@ -270,34 +269,30 @@ export class WishlistEditPage {
 
     const raw = this.editionForm.getRawValue();
     const isAudiobook = this.format() === 'Audiobook';
-    const payload = {
+    const payload: UpdateEditionRequest = {
       isbn13: isAudiobook ? null : raw.isbn13 || null,
       publisher: raw.publisher || null,
       language: raw.language || null,
       translator: raw.translator || null,
       publicationYear: raw.publicationYear,
       pageCount: isAudiobook ? null : raw.pageCount,
-      coverType: this.format() === 'Physical' ? raw.coverType : ('Unknown' as CoverType),
+      coverType: this.format() === 'Physical' ? raw.coverType : 'Unknown',
       narrator: isAudiobook ? raw.narrator || null : null,
       durationMinutes: isAudiobook ? raw.durationMinutes : null,
     };
 
     this.savingEdition.set(true);
-
-    const save$: Observable<unknown> = entry.preferredEditionId
-      ? this.catalog.updateEdition(entry.preferredEditionId, payload)
-      : this.catalog
-          .createEdition(entry.workId, { format: entry.desiredFormat, ...payload, coverUrl: null })
-          .pipe(switchMap((created) => this.api.linkEdition(entry, created.id)));
-
-    save$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-        this.savingEdition.set(false);
-        this.editionSaved.set(true);
-        this.entryResource.reload();
-      },
-      error: () => this.savingEdition.set(false),
-    });
+    this.api
+      .saveEdition(entry.id, payload)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.savingEdition.set(false);
+          this.editionSaved.set(true);
+          this.entryResource.reload();
+        },
+        error: () => this.savingEdition.set(false),
+      });
   }
 
   protected delete(): void {
