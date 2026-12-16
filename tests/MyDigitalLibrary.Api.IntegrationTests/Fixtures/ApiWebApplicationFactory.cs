@@ -35,6 +35,10 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>, I
                 // via UserManager, so the fixed dev-admin seed stays out of the way.
                 ["SEED_ADMIN_EMAIL"] = null,
                 ["SEED_ADMIN_PASSWORD"] = null,
+                // Every test logs in its own user from the same address; the
+                // production limit (10 per 5 minutes) would fail a test class
+                // that simply has more than ten tests.
+                ["RateLimiting:LoginPermitLimit"] = "1000",
             });
         });
 

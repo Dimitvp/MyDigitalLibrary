@@ -100,6 +100,10 @@ builder.Services.AddAntiforgery(options => options.HeaderName = "X-XSRF-TOKEN");
 // also blunts a spray of guesses across many different emails. Keyed by
 // remote IP, which is only correct once ForwardedHeaders below has run —
 // order matters, this must stay after that middleware in the pipeline.
+// The limit is configurable only so the integration tests, which log in a
+// fresh user per test from one address, don't trip it; production keeps 10.
+// Read inside the policy (at request time), like the connection string above,
+// so configuration added by a test host is already in place.
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -107,7 +111,7 @@ builder.Services.AddRateLimiter(options =>
         partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         factory: _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = 10,
+            PermitLimit = builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 10),
             Window = TimeSpan.FromMinutes(5),
             QueueLimit = 0,
         }));
